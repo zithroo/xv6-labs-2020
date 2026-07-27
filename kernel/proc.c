@@ -295,6 +295,9 @@ fork(void)
 
   np->state = RUNNABLE;
 
+  // add trace_mask
+  np->trace_mask = p->trace_mask;
+  
   release(&np->lock);
 
   return pid;
@@ -692,4 +695,16 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+uint64 count_nproc(void) {
+  uint64 num = 0;
+  struct proc *p;
+  for(p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if(p->state != UNUSED)
+      num++;
+    release(&p->lock);
+  }
+  return num;
 }

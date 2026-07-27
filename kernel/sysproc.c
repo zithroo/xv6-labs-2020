@@ -6,6 +6,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -94,4 +95,48 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+/*
+trace system call
+remembering its argument in a new variable in the proc structure 
+(see kernel/proc.h). The functions to retrieve system call arguments 
+from user space are in kernel/syscall.c, 
+and you can see examples of their use in kernel/sysproc.c.
+*/ 
+uint64 sys_trace (void) {
+  int mask;
+  if(argint(0, &mask) < 0) // myproc()->trapframe->a0
+    return -1;
+  myproc()->trace_mask = mask;
+  return 0;
+}
+
+/*
+sysinfo, that collects information about the running system.
+the freemem field should be set to the number of bytes of free memory, 
+and the nproc field should be set to the number of processes whose state is not UNUSED
+
+int sysinfo(struct sysinfo *info);
+struct sysinfo {
+  uint64 freemem;   // amount of free memory (bytes)
+  uint64 nproc;     // number of process
+};
+
+*/
+uint64 sys_sysinfo (void) {
+  uint64 addr;
+  // want to read complex argument:  sysinfo("&info")
+  if(argaddr(0, &addr) < 0) // get virtual memory of info in User space
+    return -1;
+  
+  // Use copyout() to copy to User from Kernel
+  struct proc *p = myproc();
+  struct sysinfo st;
+  st.freemem = count_free_mem();
+  st.nproc = count_nproc();
+  
+  if(copyout(p->pagetable, addr, (char *)&st, sizeof(st)) < 0)
+      return -1;
+  return 0;
 }
