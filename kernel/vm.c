@@ -440,3 +440,45 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return -1;
   }
 }
+
+// copy freewalk()
+void printwalk(pagetable_t pagetable, int depth) {
+  // L2 -> L1 -> L0
+  if(depth < 0 || depth > 2)
+    return;
+  
+  for(int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    if(pte & PTE_V) { // Valid
+
+      for(int i = 0; i <= depth; i++) {
+        if(i == 0) {
+          printf("..");
+        } else {
+          printf(" ..");
+        }
+      }
+
+      uint64 child = PTE2PA(pte);
+      printf("%d: pte %p pa %p\n", i, pte, child);
+
+      // R/W/X = 0，代表這是一個 Pointer 指向下一層 Page Table
+      if((pte & (PTE_R|PTE_W|PTE_X)) == 0)
+        printwalk((pagetable_t) child, depth+1);
+    }
+  }
+}
+
+
+/*
+Define a function called vmprint(). 
+It should take a pagetable_t argument, and print that pagetable in the format described below. 
+Insert if(p->pid==1) vmprint(p->pagetable) in exec.c just before the return argc, to print the first process's page table. 
+*/
+void vmprint (pagetable_t pagetable) {
+  // The first line displays the argument to vmprint
+  printf("page table %p\n", pagetable);
+  int depth = 0; // 0->1->2
+  // DFS PTE
+  printwalk(pagetable, depth);
+}

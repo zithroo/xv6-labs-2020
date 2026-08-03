@@ -113,6 +113,14 @@ found:
     return 0;
   }
 
+ // Allocate USYSCALL page
+  if((p->usyscallpage = (struct usyscall *)kalloc()) == 0) {
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  p->usyscallpage->pid = p->pid;
+
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
   if(p->pagetable == 0){
@@ -120,6 +128,10 @@ found:
     release(&p->lock);
     return 0;
   }
+
+  // Add kernel pagetable
+  
+
 
   // Set up new context to start executing at forkret,
   // which returns to user space.
@@ -139,6 +151,12 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
+
+  // free p->usyscallpage
+  if(p->usyscallpage)
+    kfree((void*)p->usyscallpage);
+  p->usyscallpage = 0;
+
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
@@ -182,6 +200,16 @@ proc_pagetable(struct proc *p)
     return 0;
   }
 
+  // map USYSCALL below TRAPFRAME
+  if(mappages(pagetable, USYSCALL, PGSIZE, 
+              (uint64)(p->usyscallpage), PTE_R | PTE_U) < 0) {
+    
+    // 要清掉前兩個map好的東西再free, uvmunmap(do free=0，不要真的把physical memory丟掉)，kfree()處理
+    uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+    uvmunmap(pagetable, TRAPFRAME, 1, 0);
+    uvmfree(pagetable, 0);
+    return 0;
+  }
   return pagetable;
 }
 
@@ -192,6 +220,8 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
   uvmunmap(pagetable, TRAMPOLINE, 1, 0);
   uvmunmap(pagetable, TRAPFRAME, 1, 0);
+  // 如果不unmap再free會panic，shell會開不起來因為init呼叫exec時會把oldpage table刪掉
+  uvmunmap(pagetable, USYSCALL, 1, 0);
   uvmfree(pagetable, sz);
 }
 

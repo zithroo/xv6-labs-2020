@@ -1,0 +1,15 @@
+# Print a page table
+Q: Explain the output of vmprint in terms of Fig 3-4 from the text. What does page 0 contain? 
+What is in page 2? When running in user mode, could the process read/write the memory mapped by page 1?
+A: 
+  page table 0x0000000087f6d000                           Root
+..0: pte 0x0000000021fda401 pa 0x0000000087f69000         低位址: User space
+.. ..0: pte 0x0000000021fda001 pa 0x0000000087f68000      flag=01 (0000 0001 - UXWRV), 為PTE to a lower-level page table.
+.. .. ..0: pte 0x0000000021fda81f pa 0x0000000087f6a000   page 0: flag=1f (0001 1111 - UXWRV), 為text & data
+.. .. ..1: pte 0x0000000021fd9c0f pa 0x0000000087f67000   page 1: flag=0f (0000 1111 - -XWRV), U=0, 為Guard Page
+.. .. ..2: pte 0x0000000021fd981f pa 0x0000000087f66000   page 2: flag=1f (0001 1111 - UXWRV), 為User stack
+..255: pte 0x0000000021fdb001 pa 0x0000000087f6c000       高位址: Trampoline, Trapframe
+.. ..511: pte 0x0000000021fdac01 pa 0x0000000087f6b000
+.. .. ..509: pte 0x0000000021fdd413 pa 0x0000000087f75000 page 509: flag=13 (0001 0011 - U--RV), 為?
+.. .. ..510: pte 0x0000000021fdd807 pa 0x0000000087f76000 page 510: flag=07 (0000 0111 - --WRV), 為Trapframe
+.. .. ..511: pte 0x0000000020001c0b pa 0x0000000080007000 page 509: flag=0b (0000 1011 - -X-RV), 為Trampoline

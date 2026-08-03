@@ -28,6 +28,10 @@ int uptime(void);
 int connect(uint32, uint16, uint16);
 #endif
 
+// int pgaccess(void *base, int len, void *mask);
+// usyscall region
+int ugetpid(void);
+
 // ulib.c
 int stat(const char*, struct stat*);
 char* strcpy(char*, const char*);
