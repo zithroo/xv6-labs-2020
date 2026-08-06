@@ -103,5 +103,6 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
-  struct usyscall *usyscallpage; // for User read only pid  
+  struct usyscall *usyscallpage; // for User read only pid
+  pagetable_t k_pagetable;     // Kernel page table
 };

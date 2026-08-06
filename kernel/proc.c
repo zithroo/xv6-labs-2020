@@ -20,6 +20,8 @@ static void wakeup1(struct proc *chan);
 static void freeproc(struct proc *p);
 
 extern char trampoline[]; // trampoline.S
+extern pagetable_t kernel_pagetable;
+
 
 // initialize the proc table at boot time.
 void
@@ -34,12 +36,16 @@ procinit(void)
       // Allocate a page for the process's kernel stack.
       // Map it high in memory, followed by an invalid
       // guard page.
+
+      /* This part move to allocproc()
       char *pa = kalloc();
       if(pa == 0)
         panic("kalloc");
       uint64 va = KSTACK((int) (p - proc));
       kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
       p->kstack = va;
+      */
+      
   }
   kvminithart();
 }
@@ -130,7 +136,31 @@ found:
   }
 
   // Add kernel pagetable
-  
+  p->k_pagetable = proc_kpt_init();
+  if(p->k_pagetable == 0) {
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  // Global pagetable: many process creat kstacks shared this table
+  // Per process pagetable: only itself kstacks
+  // stimulate procinit()
+
+  char *pa = kalloc();
+  if(pa == 0) {
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  uint64 va = KSTACK((int)(p - proc));
+  if(mappages(p->k_pagetable, va, PGSIZE, (uint64)pa, PTE_R | PTE_W) < 0){
+    kfree(pa);
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  p->kstack = va;
+
 
 
   // Set up new context to start executing at forkret,
@@ -159,6 +189,20 @@ freeproc(struct proc *p)
 
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
+
+  // free kstack then free kernel pagetable
+  if(p->kstack) {
+    pte_t *pte = walk(p->k_pagetable, p->kstack, 0);
+    if(pte && (*pte & PTE_V)){
+      kfree((void*)PTE2PA(*pte));
+    }
+  }
+  p->kstack = 0;
+  
+  if(p->k_pagetable)
+    proc_freewalk(p->k_pagetable);
+  p->k_pagetable = 0;
+
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
@@ -503,8 +547,13 @@ scheduler(void)
         // before jumping back to us.
         p->state = RUNNING;
         c->proc = p;
-        swtch(&c->context, &p->context);
+        // Not Global kernel pagetale, use private kernel pagetable
+        w_satp(MAKE_SATP(p->k_pagetable));
+        sfence_vma();
 
+        swtch(&c->context, &p->context); // change c & p's register
+        
+        kvminithart();
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;
@@ -515,6 +564,9 @@ scheduler(void)
     }
 #if !defined (LAB_FS)
     if(found == 0) {
+      // if no userprocess use original pagetable
+      w_satp(MAKE_SATP(kernel_pagetable));
+      sfence_vma();
       intr_on();
       asm volatile("wfi");
     }

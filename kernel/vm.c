@@ -5,6 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
+#include "spinlock.h"
+#include "proc.h"
 
 /*
  * the kernel's page table.
@@ -132,7 +134,8 @@ kvmpa(uint64 va)
   pte_t *pte;
   uint64 pa;
   
-  pte = walk(kernel_pagetable, va, 0);
+  // may use kernel pagetable
+  pte = walk(myproc()->k_pagetable, va, 0);
   if(pte == 0)
     panic("kvmpa");
   if((*pte & PTE_V) == 0)
@@ -481,4 +484,51 @@ void vmprint (pagetable_t pagetable) {
   int depth = 0; // 0->1->2
   // DFS PTE
   printwalk(pagetable, depth);
+}
+
+// init a per process kernel pagetable,  Stimulate kvminit()
+pagetable_t proc_kpt_init(void) {
+  pagetable_t kpt = (pagetable_t) kalloc();
+  if(kpt == 0)
+    return 0;
+  memset(kpt, 0, PGSIZE);
+
+  if(mappages(kpt, UART0, PGSIZE, UART0, PTE_R | PTE_W) != 0)
+    goto bad;
+  if(mappages(kpt, VIRTIO0, PGSIZE, VIRTIO0, PTE_R | PTE_W) != 0)
+    goto bad;
+  if(mappages(kpt, CLINT, 0x10000, CLINT, PTE_R | PTE_W) != 0)
+    goto bad;
+  if(mappages(kpt, PLIC, 0x400000, PLIC, PTE_R | PTE_W) != 0)
+    goto bad;
+  if(mappages(kpt, KERNBASE, (uint64)etext-KERNBASE, KERNBASE, PTE_R | PTE_X) != 0)
+    goto bad;
+  if(mappages(kpt, (uint64)etext, PHYSTOP-(uint64)etext, (uint64)etext, PTE_R | PTE_W) != 0)
+    goto bad;
+  if(mappages(kpt, TRAMPOLINE, PGSIZE, (uint64)trampoline, PTE_R | PTE_X) != 0)
+    goto bad;
+  return kpt;
+  
+  bad: // unmap and release pagetable, don't kfree() physical memory pages
+    proc_freewalk(kpt);
+    return 0;
+}
+
+// free a page table without also freeing the leaf physical memory pages
+// Stimulate freewalk()
+void proc_freewalk(pagetable_t pagetable) {
+  for(int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    if((pte & PTE_V) && (pte & (PTE_R|PTE_W|PTE_X)) == 0) {
+      // link to next pagetable
+      uint64 child = PTE2PA(pte);
+      proc_freewalk((pagetable_t)child);
+      pagetable[i] = 0;
+    } else if(pte & PTE_V){
+      // leaf node, clear the entry but not call kfree (但Kstack也沒有拿掉，要另外做)
+      pagetable[i] = 0;
+    }
+  }
+  // free pagetable itself
+  kfree((void*)pagetable);
 }
