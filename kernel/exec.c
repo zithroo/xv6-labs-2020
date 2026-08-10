@@ -107,13 +107,19 @@ exec(char *path, char **argv)
     if(*s == '/')
       last = s+1;
   safestrcpy(p->name, last, sizeof(p->name));
-    
+  
+  uvmunmap(p->k_pagetable, 0, PGROUNDUP(oldsz) / PGSIZE, 0);
+
   // Commit to the user image.
   oldpagetable = p->pagetable;
   p->pagetable = pagetable;
   p->sz = sz;
   p->trapframe->epc = elf.entry;  // initial program counter = main
   p->trapframe->sp = sp; // initial stack pointer
+
+  if(ukvmcopy(p->pagetable, p->k_pagetable, 0, p->sz) < 0){
+    goto bad;
+  }
   proc_freepagetable(oldpagetable, oldsz);
 
 
@@ -125,7 +131,7 @@ exec(char *path, char **argv)
 
  bad:
   if(pagetable)
-    proc_freepagetable(pagetable, sz);
+    proc_freepagetable(pagetable, sz);  
   if(ip){
     iunlockput(ip);
     end_op();

@@ -13,3 +13,11 @@ A:
 .. .. ..509: pte 0x0000000021fdd413 pa 0x0000000087f75000 page 509: flag=13 (0001 0011 - U--RV), 為?
 .. .. ..510: pte 0x0000000021fdd807 pa 0x0000000087f76000 page 510: flag=07 (0000 0111 - --WRV), 為Trapframe
 .. .. ..511: pte 0x0000000020001c0b pa 0x0000000080007000 page 509: flag=0b (0000 1011 - -X-RV), 為Trampoline
+
+# Simplify copyin/copyinstr
+Q: Explain why the third test srcva + len < srcva is necessary in copyin_new(): 
+give values for srcva and len for which the first two test fail (
+i.e., they will not cause to return -1) but for which the third one is true
+(resulting in returning -1).
+
+A: srcva + len < srcva check if Overflow

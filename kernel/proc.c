@@ -295,6 +295,8 @@ userinit(void)
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
 
+  ukvmcopy(p->pagetable, p->k_pagetable, 0, p->sz);
+
   // prepare for the very first "return" from kernel to user.
   p->trapframe->epc = 0;      // user program counter
   p->trapframe->sp = PGSIZE;  // user stack pointer
@@ -312,16 +314,32 @@ userinit(void)
 int
 growproc(int n)
 {
-  uint sz;
+  uint sz ;
   struct proc *p = myproc();
 
   sz = p->sz;
   if(n > 0){
+    // restrict user space growth limitation
+    if(sz + n >= PLIC || sz + n < sz)
+      return -1;
     if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
     }
+    // Also need to update p->k_pagetable
+    if(ukvmcopy(p->pagetable, p->k_pagetable, PGROUNDUP(p->sz), sz) < 0) {
+      uvmdealloc(p->pagetable, sz, p->sz);
+      return -1;
+    }
+    
   } else if(n < 0){
     sz = uvmdealloc(p->pagetable, sz, sz + n);
+    // Also need to update p->k_pagetable
+    uint64 new_sz = sz;
+    uint64 old_sz = p->sz;
+    if(PGROUNDUP(new_sz) < PGROUNDUP(old_sz)){
+      int npages = (PGROUNDUP(old_sz) - PGROUNDUP(new_sz)) / PGSIZE;
+      uvmunmap(p->k_pagetable, PGROUNDUP(new_sz), npages, 0); // do_free 必須是 0
+    }
   }
   p->sz = sz;
   return 0;
@@ -350,6 +368,12 @@ fork(void)
   np->sz = p->sz;
 
   np->parent = p;
+
+  if(ukvmcopy(np->pagetable, np->k_pagetable, 0, np->sz) < 0){
+    freeproc(np);
+    release(&np->lock);
+    return -1;
+  }
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);

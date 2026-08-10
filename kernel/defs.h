@@ -182,6 +182,11 @@ void            vmprint(pagetable_t);
 pagetable_t     proc_kpt_init(void);
 void            proc_freewalk(pagetable_t pagetable);
 pte_t *         walk(pagetable_t pagetable, uint64 va, int alloc);
+int ukvmcopy (pagetable_t old, pagetable_t new, uint64 start, uint64 end);
+
+// vmcopyin.c
+int             copyin_new(pagetable_t, char *, uint64, uint64);
+int             copyinstr_new(pagetable_t, char *, uint64, uint64);
 
 
 // plic.c
