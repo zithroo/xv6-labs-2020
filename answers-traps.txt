@@ -1,0 +1,31 @@
+RISC-V assembly
+Q: Which registers contain arguments to functions? 
+For example, which register holds 13 in main's call to printf?
+A: a0, a1, a2/ a2 <= 13
+(ps: auipc rd, imm20 = rd <- PC + (imm20 << 12))
+Q: Where is the call to function f in the assembly code for main? 
+Where is the call to g? (Hint: the compiler may inline functions.)
+A: inline function
+Q: At what address is the function printf located?
+A:
+auipc	ra,0x0
+jalr	1536(ra)
+(PC + 1536) # 630 <printf>
+Q: What value is in the register ra just after the jalr to printf in main?
+jalr	1536(ra) = jalr ra, 1536(ra)
+PC <- ra+1536, ra <- ra+4
+Q:
+unsigned int i = 0x00646c72;
+printf("H%x Wo%s", 57616, &i);
+A:
+57616(10) = E110(16)
+0x00646c72 = 00000000, 01100100, 01101100, 01110010 = "\0", "d", "l", "r" (Liddle Endian) = "rld"
+=> HE110 World
+Q: printf("x=%d y=%d", 3);
+A: a2亂數
+.LC0:
+        .string "x=%d, y=%d"
+main:
+    li  a1,3
+    lla     a0,.LC0
+    call    printf@plt

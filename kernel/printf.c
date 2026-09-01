@@ -122,6 +122,7 @@ panic(char *s)
   printf(s);
   printf("\n");
   panicked = 1; // freeze uart output from other CPUs
+  backtrace();
   for(;;)
     ;
 }
@@ -131,4 +132,18 @@ printfinit(void)
 {
   initlock(&pr.lock, "pr");
   pr.locking = 1;
+}
+
+void backtrace(void) {
+  // fp-8 放return adress, fp-16 放previous frame pointer
+  uint64 fp = r_fp();
+  uint64 top = PGROUNDUP(fp);
+  uint64 bottom = PGROUNDDOWN(fp);
+  printf("backtrace:\n");
+  // each kernel stack = 1 page
+  while(fp < top && fp >= bottom) {
+    uint64 ra = *(uint64*) (fp-8);
+    printf("%p\n", ra); 
+    fp = *(uint64*) (fp-16); // fp = previous fp
+  }
 }
