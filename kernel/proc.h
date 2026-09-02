@@ -108,5 +108,5 @@ struct proc {
   void (*alarm_handler)();     // handler
   int alarm_ticks;             // current ticks
   int alarm_executing;         // record if it is already in handler
-  struct trapframe alarm_tf;   // 備份 trapframe
+  struct trapframe alarm_tf;   // 備份的trapframe (不是pointer)
 };

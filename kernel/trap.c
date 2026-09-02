@@ -85,7 +85,7 @@ usertrap(void)
         // save current trapframe and jump to handler after usertrapret
         p->alarm_executing = 1;
         p->alarm_ticks = 0;
-        p->alarm_tf = *(p->trapframe);
+        p->alarm_tf = *(p->trapframe); // Handler回User space執行，會打亂trapframe
         p->trapframe->epc = (uint64) p->alarm_handler;
       }
     }
