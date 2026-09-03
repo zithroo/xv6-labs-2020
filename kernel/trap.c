@@ -67,6 +67,27 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+  } else if(r_scause() == 13 || r_scause() == 15) { // Load pg fault: 13, Store pg fault: 15
+    // check if stavl is avaliable
+    uint64 va = r_stval();
+    if(va >= p->sz || va < p->trapframe->sp) {
+      // 1. p->sz先加的，為Upper bound 2. Stack在Heap下面，為lower bound
+      p->killed = 1;
+    } else {
+      // allocate one page?
+      char *mem = kalloc();
+      if(mem == 0) {
+        p->killed = 1;
+      } else {
+        uint64 pground = PGROUNDDOWN(va);
+        // map 只能一次一頁而且要對齊
+        if(mappages(p->pagetable, pground, PGSIZE, (uint64)mem, PTE_W | PTE_R | PTE_U) != 0) {
+          kfree(mem);
+          p->killed = 1;
+        }
+      }
+    }
+
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());

@@ -37,6 +37,11 @@ sys_wait(void)
     return -1;
   return wait(p);
 }
+/*
+New sbrk()
+increment the process's size (myproc()->sz) by n and return the old size. 
+It should not allocate memory
+*/
 
 uint64
 sys_sbrk(void)
@@ -47,8 +52,15 @@ sys_sbrk(void)
   if(argint(0, &n) < 0)
     return -1;
   addr = myproc()->sz;
-  if(growproc(n) < 0)
-    return -1;
+
+  if(n > 0) {
+    myproc()->sz += n;
+  }
+  else {
+    if(growproc(n) < 0)
+      return -1;
+  }
+
   return addr;
 }
 
