@@ -16,6 +16,8 @@ struct entry {
 struct entry *table[NBUCKET];
 int keys[NKEYS];
 int nthread = 1;
+// pthread_mutex_t lock; // one lock for all buckets -> past ph_safe but ph_fast
+pthread_mutex_t locks[NBUCKET];
 
 double
 now()
@@ -39,7 +41,8 @@ static
 void put(int key, int value)
 {
   int i = key % NBUCKET;
-
+  // pthread_mutex_lock(&lock);
+  pthread_mutex_lock(&locks[i]);
   // is the key already present?
   struct entry *e = 0;
   for (e = table[i]; e != 0; e = e->next) {
@@ -53,6 +56,8 @@ void put(int key, int value)
     // the new is new.
     insert(key, value, &table[i], table[i]);
   }
+  // pthread_mutex_unlock(&lock);
+  pthread_mutex_unlock(&locks[i]);
 }
 
 static struct entry*
@@ -102,7 +107,6 @@ main(int argc, char *argv[])
   pthread_t *tha;
   void *value;
   double t1, t0;
-
   if (argc < 2) {
     fprintf(stderr, "Usage: %s nthreads\n", argv[0]);
     exit(-1);
@@ -119,6 +123,9 @@ main(int argc, char *argv[])
   // first the puts
   //
   t0 = now();
+  // pthread_mutex_init(&lock, NULL);
+  for(int i = 0; i < NBUCKET; i++)
+    pthread_mutex_init(&locks[i], NULL);
   for(int i = 0; i < nthread; i++) {
     assert(pthread_create(&tha[i], NULL, put_thread, (void *) (long) i) == 0);
   }
