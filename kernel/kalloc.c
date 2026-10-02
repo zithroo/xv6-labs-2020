@@ -17,16 +17,25 @@ extern char end[]; // first address after kernel.
 struct run {
   struct run *next;
 };
-
+/*
 struct {
   struct spinlock lock;
   struct run *freelist;
 } kmem;
+*/
+struct {
+  struct spinlock lock;
+  struct run *freelist;
+} kmem[NCPU];
 
 void
 kinit()
 {
-  initlock(&kmem.lock, "kmem");
+  // initlock(&kmem.lock, "kmem");
+  for(int i = 0; i < NCPU; i++) {
+    initlock(&kmem[i].lock, "kmem");
+  }
+  // 剛開幾只有CPU 0在run kinit，先把記憶體都給他
   freerange(end, (void*)PHYSTOP);
 }
 
@@ -55,11 +64,16 @@ kfree(void *pa)
   memset(pa, 1, PGSIZE);
 
   r = (struct run*)pa;
+  // it's only safe to call cpuid() and use its result when interrupts are turned off
+  push_off();
 
-  acquire(&kmem.lock);
-  r->next = kmem.freelist;
-  kmem.freelist = r;
-  release(&kmem.lock);
+  int id = cpuid();
+  acquire(&kmem[id].lock);
+  r->next = kmem[id].freelist;
+  kmem[id].freelist = r;
+  release(&kmem[id].lock);
+
+  pop_off();
 }
 
 // Allocate one 4096-byte page of physical memory.
@@ -70,11 +84,33 @@ kalloc(void)
 {
   struct run *r;
 
-  acquire(&kmem.lock);
-  r = kmem.freelist;
+  push_off();
+  
+  int id = cpuid();
+  // Try it's own memory first
+  acquire(&kmem[id].lock);
+  r = kmem[id].freelist;
   if(r)
-    kmem.freelist = r->next;
-  release(&kmem.lock);
+    kmem[id].freelist = r->next;
+  release(&kmem[id].lock);
+
+  // steal other CPU's memory
+  if(!r) {
+    for(int i = 0; i < NCPU; i++) {
+      if(i == id)
+        continue;
+
+      acquire(&kmem[i].lock);
+      r = kmem[i].freelist;
+      if(r) {
+        kmem[i].freelist = r->next;
+        release(&kmem[i].lock);
+        break;
+      }
+      release(&kmem[i].lock);
+    }
+  }
+  pop_off();
 
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
