@@ -336,12 +336,12 @@ sys_open(void)
         end_op();
         return -1;
       }
-      target[ip->size] = 0; // 補上字串結尾 '\0'
+      target[ip->size] = 0; // end of string '\0'
 
       // unlock current inode
       iunlockput(ip);
 
-      // find next
+      // use the target(pathname) to trace the next inode
       if((ip = namei(target)) == 0) {
         end_op();
         return -1;
