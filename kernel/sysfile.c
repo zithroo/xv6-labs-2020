@@ -15,6 +15,7 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "fcntl.h"
+#include "memlayout.h"
 
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
@@ -483,4 +484,178 @@ sys_pipe(void)
     return -1;
   }
   return 0;
+}
+
+// void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
+uint64
+sys_mmap(void)
+{
+  uint64 addr, length, offset;
+  int prot, flags, fd;
+  struct file *f;
+
+  if(argaddr(0, &addr) < 0)
+    return -1;
+  if(argaddr(1, &length) < 0)
+    return -1;
+  if(argint(2, &prot) < 0)
+    return -1;
+  if(argint(3, &flags) < 0)
+    return -1;
+  if(argfd(4, &fd, &f) < 0)
+    return -1;
+  if(argaddr(5, &offset) < 0)
+    return -1;
+  
+  // 無法指定位址
+  if(addr != 0 || length == 0)
+    return -1;
+  // 檔案不可寫,卻要求 MAP_SHARED + PROT_WRITE
+  if((prot & PROT_WRITE) && (flags & MAP_SHARED) && !f->writable)
+    return -1;
+  // 要求可讀,但檔案不可讀
+  if((prot & PROT_READ) && !f->readable)
+    return -1;
+
+  struct proc *p = myproc();
+  struct vma *v = 0;
+  uint64 lowest = TRAPFRAME;
+  for(int i = 0; i < 16; i++) {
+    if(p->vmas[i].used) {
+      // record lower bound
+      if(p->vmas[i].addr < lowest)
+        lowest = p->vmas[i].addr;
+    } else if(v == 0){
+      v = &p->vmas[i];
+    }
+  }
+
+  if(v == 0) {
+    printf("vma space is full\n");
+    return -1;
+  }
+
+  // setup
+  length = PGROUNDUP(length);
+  addr = lowest - length;
+  if(addr < 0 || addr < p->sz) {
+    printf("lowest < heap\n");
+    return -1;
+  }
+  v->used = 1;
+  v->addr = addr;
+  v->length = length;
+  v->offset = offset;
+  v->prot = prot;
+  v->flags = flags;
+  v->file = filedup(f);
+
+  return v->addr;
+}
+// int munmap(void *addr, size_t length);
+uint64
+sys_munmap(void)
+{
+  uint64 addr, length;
+  if(argaddr(0, &addr) < 0)
+    return -1;
+  if(argaddr(1, &length) < 0)
+    return -1;
+  
+  struct proc *p = myproc();
+  struct vma* v = 0;
+  for(int i = 0; i < 16; i++) {
+    struct vma *t = &p->vmas[i];
+    if(t->used && t->addr <= addr && addr <= t->addr + t->length) {
+      v = t;
+      break;
+    }
+  }
+  if(!v)
+    return -1;
+  // alignment, 如果addr+length超出原本的vma，就以原本vma的長度就好
+  addr = PGROUNDDOWN(addr);
+  length = PGROUNDUP(length);
+  if(addr + length > v->addr + v->length)
+    length = v->addr + v->length - addr;
+  
+  vma_unmap(p, v, addr, length);
+  return 0;
+}
+
+int mmap_fault(struct proc *p, uint64 va) {
+  // 確定是VMA而非真的pagefault
+  struct vma* v = 0;
+  for(int i = 0; i < 16; i++) {
+    struct vma *t = &p->vmas[i];
+    if(t->used && t->addr <= va && va <= t->addr + t->length) {
+      v = t;
+      break;
+    }
+  }
+  if(!v)
+    return -1;
+  
+  // Allocate physical memory
+  va = PGROUNDDOWN(va);
+  char *pa = kalloc();
+  if(!pa)
+    return -1;
+  memset(pa, 0, PGSIZE);
+  // read file
+  ilock(v->file->ip);
+  readi(v->file->ip, 0, (uint64)pa, v->offset + (va - v->addr), PGSIZE);
+  iunlock(v->file->ip);
+
+  int perm = PTE_U;
+  if(v->prot & PROT_READ)  perm |= PTE_R;
+  if(v->prot & PROT_WRITE) perm |= PTE_W;
+  if(v->prot & PROT_EXEC)  perm |= PTE_X;
+
+  if(mappages(p->pagetable, va, PGSIZE, (uint64)pa, perm) != 0){
+    kfree(pa);
+    return -1;
+  }
+  return 0;
+}
+
+void vma_unmap (struct proc *p, struct vma *v, uint64 addr, uint64 length) {
+  // write back
+  if(v->flags & MAP_SHARED) {
+    for(uint64 a = addr; a < addr + length; a += PGSIZE) {
+      pte_t *pte = walk(p->pagetable, a, 0);
+      // lazy allocate, 忽略就好
+      if(pte == 0 || (*pte & PTE_V) == 0)
+        continue;
+      
+      uint64 off = v->offset + (a - v->addr); // file要寫的實際offset
+      uint n = PGSIZE;
+      // 判斷等一下要write的這一頁會不會超出file
+      // 是的話，若offset早就在檔案之外那就別寫，但如果在檔案之內就寫到結尾就好
+      if(off + n > v->file->ip->size)
+        n = v->file->ip->size > off ? v->file->ip->size - off : 0;
+      if(n == 0)
+        continue;
+      begin_op();
+      ilock(v->file->ip);
+      writei(v->file->ip, 1, a, off, n); // 1: user_src為virtual address
+      iunlock(v->file->ip);
+      end_op();
+    }
+  }
+
+  // 只 unmap 真的有映射的頁(已把 uvmunmap 改成可容忍缺頁)
+  uvmunmap(p->pagetable, addr, length / PGSIZE, 1);
+
+  // 修改vma
+  if(addr == v->addr) { // 從底部unmap
+    v->addr += length;
+    v->offset += length;
+  }
+  v->length -= length; // 若從頂部unmap只要調整length
+
+  if(v->length == 0){
+    fileclose(v->file);
+    v->used = 0;
+  }
 }

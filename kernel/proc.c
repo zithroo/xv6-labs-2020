@@ -134,6 +134,9 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  for(int i = 0; i < 16; i++)
+    p->vmas[i].used = 0;
+  
   return p;
 }
 
@@ -284,6 +287,13 @@ fork(void)
 
   np->parent = p;
 
+  for(int i = 0; i < 16; i++) {
+    if(p->vmas[i].used) {
+      np->vmas[i] = p->vmas[i];
+      filedup(np->vmas[i].file);
+    }
+  }
+
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -344,6 +354,12 @@ exit(int status)
   if(p == initproc)
     panic("init exiting");
 
+
+  // Close vma
+  for(int i = 0; i < 16; i++) {
+    if(p->vmas[i].used)
+      vma_unmap(p, &p->vmas[i], p->vmas[i].addr, p->vmas[i].length);
+  }
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){
     if(p->ofile[fd]){

@@ -82,6 +82,17 @@ struct trapframe {
 
 enum procstate { UNUSED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+struct vma
+{
+  int used;
+  uint64 addr;
+  uint64 length;
+  uint64 offset;
+  int prot; // r/w permission
+  int flags; // memory share or private
+  struct file* file;
+};
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -101,6 +112,9 @@ struct proc {
   struct trapframe *trapframe; // data page for trampoline.S
   struct context context;      // swtch() here to run process
   struct file *ofile[NOFILE];  // Open files
-  struct inode *cwd;           // Current directory
+  struct inode *cwd;           // Current directointry
   char name[16];               // Process name (debugging)
+
+  // Virtual memory area
+  struct vma vmas[16];
 };

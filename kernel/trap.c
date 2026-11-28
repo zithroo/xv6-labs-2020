@@ -67,6 +67,15 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+  } else if(r_scause() == 13 || r_scause() == 15) {
+    // 13: Load page fault, 15: Store page fault
+
+    uint64 va = r_stval(); // error address
+    if(mmap_fault(p, va) < 0) {
+      printf("usertrap(): unexpected page fault pid=%d va=%p\n", p->pid, va);
+      p->killed = 1;
+    }
+
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
