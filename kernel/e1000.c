@@ -102,7 +102,26 @@ e1000_transmit(struct mbuf *m)
   // the TX descriptor ring so that the e1000 sends it. Stash
   // a pointer so that it can be freed after sending.
   //
+
+  // reg[]是DMA，假裝CPU寫DRAM實際上直接寫到網卡的register內
+  acquire(&e1000_lock);
+  uint32 idx = regs[E1000_TDT]; // TX Descripotr Tail (寫入ring的tail的id)
+  if ((tx_ring[idx].status & E1000_TXD_STAT_DD) == 0) { // is done?
+    release(&e1000_lock);
+    return -1;
+  }
+  // buffer內有東西但已經傳完 -> 清空
+  if(tx_mbufs[idx])
+    mbuffree(tx_mbufs[idx]);
   
+  tx_ring[idx].addr   = (uint64)m->head;
+  tx_ring[idx].length = m->len;
+  tx_ring[idx].cmd    = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS; // EOP代表最後一個, RS代表送完要回報status (更改STAT_DD)
+  tx_mbufs[idx] = m;
+  regs[E1000_TDT] = (idx + 1) % TX_RING_SIZE; // tail移動到下一個，更改reg本身會觸動網卡工作
+  // 此時不能free(tx_mbufs[idx])，因為不知道網卡做完了沒，要等下一次檢查STAT_DD再free
+  release(&e1000_lock);
+
   return 0;
 }
 
@@ -115,6 +134,22 @@ e1000_recv(void)
   // Check for packets that have arrived from the e1000
   // Create and deliver an mbuf for each packet (using net_rx()).
   //
+  // 用while收 (可以一次收多個封包，直到沒有就return)
+  while(1) {
+    // RDT後一個才是要收的封包
+    uint32 idx = (regs[E1000_RDT] + 1) % RX_RING_SIZE;
+    if ((rx_ring[idx].status & E1000_RXD_STAT_DD) == 0)
+      return;
+    struct mbuf *m = rx_mbufs[idx];
+    m->len = rx_ring[idx].length;
+    // 交給網路層 net.c，若是ARP內部會再呼叫transmit所以不能取得lock
+    net_rx(m);
+    // rx_mbuf內的東西被拿走，要分配新的緩衝區
+    rx_mbufs[idx] = mbufalloc(0);
+    rx_ring[idx].addr   = (uint64)rx_mbufs[idx]->head;
+    rx_ring[idx].status = 0;
+    regs[E1000_RDT] = idx;
+  }
 }
 
 void
